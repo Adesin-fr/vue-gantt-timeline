@@ -82,6 +82,7 @@ revient à sa position d'origine.
 | `overscan` | `3` | lignes rendues hors zone visible |
 | `pannable` | `false` | défilement de la plage au clic-glisser dans le vide |
 | `zoomable` | `false` | zoom au pincement et à la molette + ctrl/cmd |
+| `droppable` | `false` | accepte le glisser-déposer HTML5 d'éléments extérieurs : `boolean` ou `(event: DragEvent) => boolean` |
 | `zoomMin` / `zoomMax` | `600000` / 5 ans | amplitude minimale et maximale de la fenêtre au zoom |
 | `minDate` / `maxDate` | — | bornes au-delà desquelles la fenêtre ne peut pas aller |
 
@@ -96,6 +97,7 @@ revient à sa position d'origine.
 | `background-click`, `background-dblclick` | `{ group, time, event }` — création de bloc |
 | `group-click`, `group-dblclick` | `{ group, event }` |
 | `range-change` | `{ start, end, reason: 'pan' \| 'zoom' }` |
+| `external-drop` | `{ group, time, event }` — élément extérieur déposé (avec `droppable`), `time` arrondi par `snap` |
 | `update:start`, `update:end` | nouvelle borne (`v-model:start` / `v-model:end`) |
 
 `item-drag` / `item-move` / `item-resize` reçoivent
@@ -137,6 +139,24 @@ resolve: { dedupe: ['vue'] },
 server: { fs: { allow: ['..'] } },
 optimizeDeps: { exclude: ['@adesin-fr/vue-gantt-timeline'] },
 ```
+
+## Déposer des éléments extérieurs
+
+Avec `droppable`, une ligne accepte le glisser-déposer HTML5 d'un élément extérieur au planning (une
+carte d'une liste, par exemple) : pendant le survol, la ligne est mise en évidence et un repère vertical
+marque l'instant visé ; au dépôt, `external-drop` remonte le groupe et l'instant, arrondi par `snap`.
+Les données glissées restent dans `event.dataTransfer`. Une fonction permet de filtrer ce qui est accepté :
+
+```vue
+<div draggable="true" @dragstart="$event.dataTransfer.setData('application/x-section', '42')">Section</div>
+
+<GanttTimeline
+    :droppable="(event) => event.dataTransfer?.types.includes('application/x-section')"
+    @external-drop="({ group, time, event }) => assign(event.dataTransfer.getData('application/x-section'), group.id, time)"
+/>
+```
+
+Le repère se colore par `--vgt-drop-marker`.
 
 ## Masquer des plages horaires
 

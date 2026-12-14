@@ -11,6 +11,7 @@ import type {
     GanttDragKind,
     GanttEditable,
     GanttEditableOption,
+    GanttExternalDropEvent,
     GanttGroup,
     GanttGroupEvent,
     GanttItem,
@@ -93,6 +94,11 @@ const props = withDefaults(
         hiddenTimeRanges?: HiddenTimeRange[]
         /** Autorise le défilement de la plage de dates au clic-glisser dans le vide. */
         pannable?: boolean
+        /**
+         * Accepte le dépôt d'éléments glissés depuis l'extérieur (glisser-déposer HTML5) : `true`, ou une
+         * fonction qui décide d'après l'évènement (`dataTransfer.types`, …). Émet `external-drop`.
+         */
+        droppable?: boolean | ((event: DragEvent) => boolean)
         /** Autorise le zoom au pincement et à la molette + ctrl (cmd sur macOS). */
         zoomable?: boolean
         /** Durée minimale de la fenêtre affichée au zoom, en millisecondes. */
@@ -128,6 +134,7 @@ const props = withDefaults(
         timeScale: null,
         hiddenTimeRanges: () => [],
         pannable: false,
+        droppable: false,
         zoomable: false,
         zoomMin: 10 * 60 * 1000,
         zoomMax: 5 * 365 * 24 * 60 * 60 * 1000,
@@ -150,6 +157,8 @@ const emit = defineEmits<{
     (e: 'background-dblclick', payload: GanttBackgroundEvent): void
     (e: 'group-click', payload: GanttGroupEvent): void
     (e: 'group-dblclick', payload: GanttGroupEvent): void
+    /** Dépôt d'un élément glissé depuis l'extérieur, avec `droppable`. */
+    (e: 'external-drop', payload: GanttExternalDropEvent): void
     /** Nouvelle fenêtre après un déplacement (pan) ou un zoom. */
     (e: 'range-change', payload: GanttRangeChangeEvent): void
     /** Permet `v-model:start` / `v-model:end` quand `pannable` ou `zoomable` est actif. */
@@ -861,6 +870,48 @@ function onBackgroundDblClick(event: MouseEvent, group: GanttGroup) {
     emit('background-dblclick', backgroundPayload(event, group))
 }
 
+/* ------------------------------------------------------- dépôt externe */
+
+// Ligne survolée et position du repère pendant le survol d'un élément glissé de l'extérieur.
+const externalDrop = ref<{ key: string; x: number } | null>(null)
+
+function acceptsExternalDrop(event: DragEvent): boolean {
+    return typeof props.droppable === 'function' ? props.droppable(event) : props.droppable
+}
+
+/** Instant visé dans la ligne, arrondi comme un déplacement de bloc. */
+function externalDropTime(event: DragEvent): number {
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    return applySnap(xToTime(event.clientX - rect.left), 'move')
+}
+
+function onExternalDragOver(event: DragEvent, row: GanttRow) {
+    if (!acceptsExternalDrop(event)) {
+        return
+    }
+    event.preventDefault()
+    if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = 'move'
+    }
+    externalDrop.value = { key: row.key, x: timeToX(externalDropTime(event)) }
+}
+
+function onExternalDragLeave(event: DragEvent, row: GanttRow) {
+    const related = event.relatedTarget as Node | null
+    if (externalDrop.value?.key === row.key && !(related && (event.currentTarget as HTMLElement).contains(related))) {
+        externalDrop.value = null
+    }
+}
+
+function onExternalDrop(event: DragEvent, row: GanttRow) {
+    externalDrop.value = null
+    if (!acceptsExternalDrop(event)) {
+        return
+    }
+    event.preventDefault()
+    emit('external-drop', { group: row.group, time: new Date(externalDropTime(event)), event })
+}
+
 /* ---------------------------------------------------------------- mesures */
 
 function onScroll() {
@@ -1041,7 +1092,7 @@ defineExpose({ scrollToGroup, setWindow, rows, axis, timeToX, xToTime })
                     v-for="row in visibleRows"
                     :key="row.key"
                     class="vgt__row"
-                    :class="[row.group.className, { 'vgt__row--drop-target': drag?.updateGroup && String(drag.group) === row.key }]"
+                    :class="[row.group.className, { 'vgt__row--drop-target': (drag?.updateGroup && String(drag.group) === row.key) || externalDrop?.key === row.key }]"
                     :style="{ top: row.top + 'px', height: row.height + 'px' }"
                 >
                     <div
@@ -1059,7 +1110,11 @@ defineExpose({ scrollToGroup, setWindow, rows, axis, timeToX, xToTime })
                         class="vgt__row-content"
                         @click="onBackgroundClick($event, row.group)"
                         @dblclick="onBackgroundDblClick($event, row.group)"
+                        @dragover="onExternalDragOver($event, row)"
+                        @dragleave="onExternalDragLeave($event, row)"
+                        @drop="onExternalDrop($event, row)"
                     >
+                        <div v-if="externalDrop?.key === row.key" class="vgt__drop-marker" :style="{ left: externalDrop.x + 'px' }" />
                         <div
                             v-for="placed in row.background"
                             :key="'bg-' + placed.item.id"
@@ -1295,6 +1350,17 @@ defineExpose({ scrollToGroup, setWindow, rows, axis, timeToX, xToTime })
 
 .vgt__row--drop-target {
     background: rgba(59, 130, 246, 0.06);
+}
+
+.vgt__drop-marker {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--vgt-drop-marker, #3b82f6);
+    pointer-events: none;
+    z-index: 3;
 }
 
 .vgt__row-label {

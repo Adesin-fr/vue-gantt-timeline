@@ -123,6 +123,14 @@ export interface GanttBackgroundEvent {
     event: MouseEvent
 }
 
+/** Payload de `external-drop` : l'élément glissé de l'extérieur, déposé sur un groupe à un instant. */
+export interface GanttExternalDropEvent {
+    group: GanttGroup
+    /** Instant visé, arrondi par `snap` comme un déplacement de bloc. */
+    time: Date
+    event: DragEvent
+}
+
 /** Payload de `range-change` : nouvelle fenêtre après un déplacement ou un zoom. */
 export interface GanttRangeChangeEvent {
     start: Date
