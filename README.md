@@ -83,6 +83,7 @@ revient à sa position d'origine.
 | `pannable` | `false` | défilement de la plage au clic-glisser dans le vide |
 | `zoomable` | `false` | zoom au pincement et à la molette + ctrl/cmd |
 | `droppable` | `false` | accepte le glisser-déposer HTML5 d'éléments extérieurs : `boolean` ou `(event: DragEvent) => boolean` |
+| `dropPreview` | `null` | blocs fantômes du survol externe : `({ group, time, event }) => { start, end, content?, className? }[]` |
 | `zoomMin` / `zoomMax` | `600000` / 5 ans | amplitude minimale et maximale de la fenêtre au zoom |
 | `minDate` / `maxDate` | — | bornes au-delà desquelles la fenêtre ne peut pas aller |
 
@@ -157,6 +158,19 @@ Les données glissées restent dans `event.dataTransfer`. Une fonction permet de
 ```
 
 Le repère se colore par `--vgt-drop-marker`.
+
+Pour montrer aussi la place et la durée de ce qui sera déposé, `dropPreview` renvoie un ou plusieurs blocs
+fantômes, recalculés à chaque changement de ligne ou d'instant visé. Le navigateur ne laisse pas lire
+`dataTransfer.getData()` pendant le survol : garder l'élément glissé de côté au `dragstart`.
+
+```vue
+<GanttTimeline
+    droppable
+    :drop-preview="({ time }) => dragged && [{ start: time, end: time.getTime() + dragged.duration, content: dragged.title }]"
+/>
+```
+
+Les blocs fantômes (`.vgt__drop-ghost`) prennent la hauteur de la ligne, en pointillés de la couleur du repère.
 
 ## Masquer des plages horaires
 

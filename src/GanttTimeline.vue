@@ -8,6 +8,8 @@ import type {
     DateLike,
     GanttBackgroundEvent,
     GanttDependency,
+    GanttDropPreviewBlock,
+    GanttDropPreviewContext,
     GanttDragKind,
     GanttEditable,
     GanttEditableOption,
@@ -99,6 +101,11 @@ const props = withDefaults(
          * fonction qui décide d'après l'évènement (`dataTransfer.types`, …). Émet `external-drop`.
          */
         droppable?: boolean | ((event: DragEvent) => boolean)
+        /**
+         * Pendant le survol d'un élément extérieur accepté, renvoie les blocs fantômes qui montrent la place et
+         * la durée de ce qui sera déposé (rien : seul le repère vertical est affiché).
+         */
+        dropPreview?: ((context: GanttDropPreviewContext) => GanttDropPreviewBlock[] | null | undefined) | null
         /** Autorise le zoom au pincement et à la molette + ctrl (cmd sur macOS). */
         zoomable?: boolean
         /** Durée minimale de la fenêtre affichée au zoom, en millisecondes. */
@@ -135,6 +142,7 @@ const props = withDefaults(
         hiddenTimeRanges: () => [],
         pannable: false,
         droppable: false,
+        dropPreview: null,
         zoomable: false,
         zoomMin: 10 * 60 * 1000,
         zoomMax: 5 * 365 * 24 * 60 * 60 * 1000,
@@ -873,7 +881,28 @@ function onBackgroundDblClick(event: MouseEvent, group: GanttGroup) {
 /* ------------------------------------------------------- dépôt externe */
 
 // Ligne survolée et position du repère pendant le survol d'un élément glissé de l'extérieur.
-const externalDrop = ref<{ key: string; x: number } | null>(null)
+const externalDrop = ref<{ key: string; x: number; time: number; group: GanttGroup; preview: GanttDropPreviewBlock[] } | null>(null)
+
+/** Blocs fantômes du survol, placés dans la ligne visée comme des blocs ordinaires. */
+const externalDropGhosts = computed(() => {
+    const drop = externalDrop.value
+    if (!drop) {
+        return []
+    }
+    const width = contentWidth.value
+    return drop.preview.flatMap((block, index) => {
+        const startMs = toMs(block.start)
+        const endMs = Math.max(startMs, toMs(block.end))
+        const rawLeft = timeToX(startMs)
+        const rawRight = timeToX(endMs)
+        if (rawRight < 0 || rawLeft > width) {
+            return []
+        }
+        const left = Math.max(0, rawLeft)
+        const right = Math.min(width, Math.max(rawRight, rawLeft + props.minItemWidth))
+        return [{ key: index, block, left, width: Math.max(props.minItemWidth, right - left) }]
+    })
+})
 
 function acceptsExternalDrop(event: DragEvent): boolean {
     return typeof props.droppable === 'function' ? props.droppable(event) : props.droppable
@@ -893,7 +922,13 @@ function onExternalDragOver(event: DragEvent, row: GanttRow) {
     if (event.dataTransfer) {
         event.dataTransfer.dropEffect = 'move'
     }
-    externalDrop.value = { key: row.key, x: timeToX(externalDropTime(event)) }
+    const time = externalDropTime(event)
+    // L'aperçu n'est redemandé que si la ligne ou l'instant visé change (dragover se répète sans cesse).
+    if (externalDrop.value?.key === row.key && externalDrop.value.time === time) {
+        return
+    }
+    const preview = props.dropPreview?.({ group: row.group, time: new Date(time), event }) ?? []
+    externalDrop.value = { key: row.key, x: timeToX(time), time, group: row.group, preview }
 }
 
 function onExternalDragLeave(event: DragEvent, row: GanttRow) {
@@ -1114,7 +1149,18 @@ defineExpose({ scrollToGroup, setWindow, rows, axis, timeToX, xToTime })
                         @dragleave="onExternalDragLeave($event, row)"
                         @drop="onExternalDrop($event, row)"
                     >
-                        <div v-if="externalDrop?.key === row.key" class="vgt__drop-marker" :style="{ left: externalDrop.x + 'px' }" />
+                        <template v-if="externalDrop?.key === row.key">
+                            <div class="vgt__drop-marker" :style="{ left: externalDrop.x + 'px' }" />
+                            <div
+                                v-for="ghost in externalDropGhosts"
+                                :key="'ghost-' + ghost.key"
+                                class="vgt__drop-ghost"
+                                :class="ghost.block.className"
+                                :style="{ left: ghost.left + 'px', width: ghost.width + 'px', top: rowPadding + 'px', bottom: rowPadding + 'px' }"
+                            >
+                                <span class="vgt__drop-ghost-content">{{ ghost.block.content }}</span>
+                            </div>
+                        </template>
                         <div
                             v-for="placed in row.background"
                             :key="'bg-' + placed.item.id"
@@ -1361,6 +1407,35 @@ defineExpose({ scrollToGroup, setWindow, rows, axis, timeToX, xToTime })
     background: var(--vgt-drop-marker, #3b82f6);
     pointer-events: none;
     z-index: 3;
+}
+
+.vgt__drop-ghost {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 2px dashed var(--vgt-drop-marker, #3b82f6);
+    border-radius: 4px;
+    /* Presque opaque : lisible par-dessus les blocs existants, qui restent devinés en dessous. */
+    background: color-mix(in srgb, var(--vgt-drop-marker, #3b82f6) 22%, var(--vgt-bg, #ffffff));
+    opacity: 0.92;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+    color: var(--vgt-item-text);
+    padding: 0 4px;
+    font-size: 12px;
+    pointer-events: none;
+}
+
+.vgt__drop-ghost + .vgt__drop-ghost {
+    border-left-style: solid;
+}
+
+.vgt__drop-ghost-content {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .vgt__row-label {

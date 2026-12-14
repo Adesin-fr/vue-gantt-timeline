@@ -131,6 +131,23 @@ export interface GanttExternalDropEvent {
     event: DragEvent
 }
 
+/** Ce que reçoit `dropPreview` pendant le survol d'un élément glissé de l'extérieur. */
+export interface GanttDropPreviewContext {
+    group: GanttGroup
+    /** Instant visé, arrondi par `snap` comme au dépôt. */
+    time: Date
+    event: DragEvent
+}
+
+/** Bloc fantôme montrant la place que prendra l'élément déposé. */
+export interface GanttDropPreviewBlock {
+    start: DateLike
+    end: DateLike
+    /** Texte affiché dans le bloc fantôme. */
+    content?: string
+    className?: string
+}
+
 /** Payload de `range-change` : nouvelle fenêtre après un déplacement ou un zoom. */
 export interface GanttRangeChangeEvent {
     start: Date
