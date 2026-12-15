@@ -180,7 +180,9 @@ Si `start` est après `end`, la plage passe minuit et appartient au jour où ell
 
 Les plages masquées ne prennent aucune largeur : le temps visible est mis bout à bout, un trait
 pointillé marque chaque coupure, et les blocs entièrement masqués ne sont pas rendus. Un bloc à cheval
-sur une coupure est affiché d'un seul tenant. `zoomMin` / `zoomMax` s'appliquent à la durée *visible*.
+sur une coupure est affiché d'un seul tenant. Sur une échelle horaire, les graduations sont coupées
+aux plages masquées : l'heure de début de la coupure est affichée à gauche du trait, l'heure de reprise
+à droite. `zoomMin` / `zoomMax` s'appliquent à la durée *visible*.
 `start` / `end` (et `range-change`) restent de vrais instants.
 
 ## Flèches de dépendance

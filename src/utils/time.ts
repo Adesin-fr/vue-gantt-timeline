@@ -14,6 +14,10 @@ export interface MinorTick {
     x: number
     width: number
     label: string
+    /** Heure de la coupure qui termine la graduation, affichée contre elle. */
+    endLabel?: string
+    /** La graduation reprend juste après une plage masquée : son libellé est calé contre la coupure. */
+    startsAtBreak: boolean
     date: Date
     weekend: boolean
     today: boolean
@@ -24,6 +28,16 @@ export interface MajorTick {
     left: number
     width: number
     label: string
+}
+
+export interface HiddenInterval {
+    start: number
+    end: number
+}
+
+export interface HiddenInterval {
+    start: number
+    end: number
 }
 
 /** Échelle imposée à l'axe, en remplacement du choix automatique. */
@@ -224,6 +238,30 @@ function majorLabel(date: Date, unit: TimeUnit, locale?: string): string {
     }
 }
 
+const SUB_DAY_UNITS: TimeUnit[] = ['second', 'minute', 'hour']
+
+/** Morceaux visibles de [startMs, endMs[ une fois retirées les plages masquées (triées, disjointes). */
+function visibleSegments(startMs: number, endMs: number, hidden: HiddenInterval[]): HiddenInterval[] {
+    const segments: HiddenInterval[] = []
+    let cursor = startMs
+    for (const interval of hidden) {
+        if (interval.end <= cursor) {
+            continue
+        }
+        if (interval.start >= endMs) {
+            break
+        }
+        if (interval.start > cursor) {
+            segments.push({ start: cursor, end: interval.start })
+        }
+        cursor = Math.max(cursor, interval.end)
+    }
+    if (cursor < endMs) {
+        segments.push({ start: cursor, end: endMs })
+    }
+    return segments
+}
+
 export function pickScale(rangeMs: number, width: number, minTickWidth: number): TimeScale {
     const target = rangeMs / Math.max(1, width / minTickWidth)
     return SCALES.find((scale) => scale.approxMs >= target) ?? SCALES[SCALES.length - 1]
@@ -245,9 +283,14 @@ export function buildTimeAxis(
         scale?: ForcedTimeScale | null
         /** Projection d'un instant en pixels, quand l'axe n'est pas linéaire (plages masquées). */
         project?: (ms: number) => number
+        /**
+         * Plages masquées, triées et disjointes. Une graduation horaire qui en rencontre une est coupée :
+         * le morceau d'après porte l'heure de reprise, celui d'avant l'heure de la coupure en `endLabel`.
+         */
+        hidden?: HiddenInterval[]
     } = {},
 ): TimeAxis {
-    const { locale, weekStart = 1, minTickWidth = 60, scale: forcedScale, project } = options
+    const { locale, weekStart = 1, minTickWidth = 60, scale: forcedScale, project, hidden = [] } = options
     const rangeMs = endMs - startMs
 
     if (!(rangeMs > 0) || !(width > 0)) {
@@ -265,20 +308,33 @@ export function buildTimeAxis(
     let guard = 0
     while (cursor.getTime() < endMs && guard++ < 5000) {
         const next = addDate(cursor, scale.unit, scale.step)
-        const rawX = toX(cursor.getTime())
-        const rawNextX = toX(next.getTime())
-        // Les graduations partiellement visibles sont rognées sur la fenêtre : leur libellé
-        // reste ainsi lisible aux deux extrémités de l'axe.
-        const x = Math.max(0, rawX)
-        const nextX = Math.min(width, rawNextX)
-        if (nextX > x) {
-            const day = cursor.getDay()
+        const splitAtBreaks = hidden.length > 0 && SUB_DAY_UNITS.includes(scale.unit)
+        const segments = splitAtBreaks
+            ? visibleSegments(cursor.getTime(), next.getTime(), hidden)
+            : [{ start: cursor.getTime(), end: next.getTime() }]
+        const day = cursor.getDay()
+        for (const segment of segments) {
+            const rawX = toX(segment.start)
+            const rawNextX = toX(segment.end)
+            // Les graduations partiellement visibles sont rognées sur la fenêtre : leur libellé
+            // reste ainsi lisible aux deux extrémités de l'axe.
+            const x = Math.max(0, rawX)
+            const nextX = Math.min(width, rawNextX)
+            if (!(nextX > x)) {
+                continue
+            }
+            const segmentStart = new Date(segment.start)
+            const endsAtBreak =
+                splitAtBreaks && segment.end < endMs && hidden.some((interval) => interval.start === segment.end)
             minor.push({
-                key: 'm' + cursor.getTime(),
+                key: 'm' + segment.start,
                 x,
                 width: nextX - x,
-                label: minorLabel(cursor, scale, rawNextX - rawX, locale),
-                date: new Date(cursor.getTime()),
+                label: minorLabel(segmentStart, scale, rawNextX - rawX, locale),
+                endLabel: endsAtBreak ? minorLabel(new Date(segment.end), scale, rawNextX - rawX, locale) : undefined,
+                startsAtBreak:
+                    splitAtBreaks && segment.start > startMs && hidden.some((interval) => interval.end === segment.start),
+                date: segmentStart,
                 weekend: (scale.unit === 'day' || scale.unit === 'hour') && (day === 0 || day === 6),
                 today: scale.unit !== 'month' && scale.unit !== 'year' && cursor.toDateString() === todayKey,
             })

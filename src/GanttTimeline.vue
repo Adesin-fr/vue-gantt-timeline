@@ -414,8 +414,12 @@ const axis = computed(() =>
         minTickWidth: props.minTickWidth,
         scale: props.timeScale,
         project: timeline.value.hasHidden ? timeToX : undefined,
+        hidden: timeline.value.intervals,
     }),
 )
+
+/** Largeur sous laquelle une graduation suivie d'une coupure n'affiche que l'heure de la coupure. */
+const breakLabelsMinWidth = 90
 
 /** Coupures de l'axe : un trait là où une plage masquée a été retirée. */
 const hiddenBreaks = computed(() => {
@@ -1064,10 +1068,18 @@ defineExpose({ scrollToGroup, setWindow, rows, axis, timeToX, xToTime })
                         v-for="tick in axis.minor"
                         :key="tick.key"
                         class="vgt__axis-minor-cell"
-                        :class="{ 'vgt__axis-minor-cell--weekend': tick.weekend, 'vgt__axis-minor-cell--today': tick.today }"
+                        :class="{
+                            'vgt__axis-minor-cell--weekend': tick.weekend,
+                            'vgt__axis-minor-cell--today': tick.today,
+                            'vgt__axis-minor-cell--after-break': tick.startsAtBreak,
+                            'vgt__axis-minor-cell--before-break': tick.endLabel,
+                        }"
                         :style="{ left: tick.x + 'px', width: tick.width + 'px' }"
                     >
-                        <span class="vgt__axis-label">{{ tick.label }}</span>
+                        <span v-if="!tick.endLabel || tick.width >= breakLabelsMinWidth" class="vgt__axis-label">
+                            {{ tick.label }}
+                        </span>
+                        <span v-if="tick.endLabel" class="vgt__axis-label vgt__axis-label--end">{{ tick.endLabel }}</span>
                     </div>
                 </div>
             </div>
@@ -1320,6 +1332,14 @@ defineExpose({ scrollToGroup, setWindow, rows, axis, timeToX, xToTime })
     border-left: none;
 }
 
+.vgt__axis-minor-cell--after-break {
+    justify-content: flex-start;
+}
+
+.vgt__axis-minor-cell--before-break {
+    justify-content: space-between;
+}
+
 .vgt__axis-minor-cell--weekend {
     background: var(--vgt-weekend);
 }
@@ -1334,6 +1354,12 @@ defineExpose({ scrollToGroup, setWindow, rows, axis, timeToX, xToTime })
     left: 4px;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.vgt__axis-label--end {
+    position: static;
+    flex-shrink: 0;
+    margin-left: auto;
 }
 
 .vgt__body {
